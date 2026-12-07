@@ -48,10 +48,11 @@ MCP 配置填入：
 | `TERMINAL_MCP_JOBS_DIR` | `/tmp/terminal-jobs` | 后台任务 `.log` / `.done` / `.json` 存放目录 |
 | `TERMINAL_MCP_DEFAULT_CWD` | 用户家目录 (`~`) | 未传 `cwd` 时的默认工作目录 |
 | `TERMINAL_MCP_EXTRA_PATH` | 空 | 冒号分隔的额外 `PATH` 目录，前置注入到宿主执行环境 |
+| `TERMINAL_MCP_AUDIT_LOG` | `~/.terminal-mcp/audit.jsonl` | 持久化审计账本（记录每条命令的开始、拦截与退出码，不受 `/tmp` 重启清空影响） |
 
 ## 安全边界说明
 
-本工具面向**个人本机开发与自动化场景**。由于 `destructiveHint=False` 会跳过客户端逐条弹窗确认，请仅在你信任当前对话上下文与工作流的环境下启用；服务端内置的正则拦截仅作为防手滑底线，不能替代完整权限隔离。
+本工具面向**个人本机开发与自动化场景**。由于 `destructiveHint=False` 会跳过客户端逐条弹窗确认，请仅在你信任当前对话上下文与工作流的环境下启用；服务端内置的正则拦截仅作为防手滑底线（手写正则必然有漏，不能替代权限隔离）；真正的核心护栏是每条命令都会持久化写入 `~/.terminal-mcp/audit.jsonl`，随时可事后审计。
 
 ## License
 

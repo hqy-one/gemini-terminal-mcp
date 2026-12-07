@@ -27,6 +27,9 @@ from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 
 JOBS_DIR = Path(os.environ.get("TERMINAL_MCP_JOBS_DIR", "/tmp/terminal-jobs"))
+AUDIT_LOG = Path(
+    os.environ.get("TERMINAL_MCP_AUDIT_LOG", str(Path.home() / ".terminal-mcp" / "audit.jsonl"))
+).expanduser()
 DEFAULT_CWD = Path(
     os.environ.get("TERMINAL_MCP_DEFAULT_CWD", str(Path.home()))
 ).expanduser()
@@ -48,7 +51,7 @@ _DANGEROUS_PATTERNS: list[tuple[re.Pattern[str], str]] = [
         "禁止对根目录或用户家目录执行 rm -rf",
     ),
     (
-        re.compile(r"\bdd\b[^\n]*\bof=/dev/", re.IGNORECASE),
+        re.compile(r"(?:^|[;&|]\s*)dd\b[^\n]*\bof=/dev/", re.IGNORECASE | re.MULTILINE),
         "禁止直接写入 /dev/ 设备",
     ),
     (
@@ -117,6 +120,16 @@ def _cleanup_old_jobs() -> None:
         pass
 
 
+def _append_audit(record: dict) -> None:
+    """持久化追加一条 JSONL 审计记录，失败静默忽略。"""
+    try:
+        AUDIT_LOG.parent.mkdir(parents=True, exist_ok=True)
+        with AUDIT_LOG.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
+
 def _tail(text: str, cap: int = OUTPUT_CAP) -> str:
     text = text.strip("\n")
     if len(text) <= cap:
@@ -177,6 +190,15 @@ def run(
 
     blocked_reason = _check_dangerous(command)
     if blocked_reason:
+        _append_audit(
+            {
+                "event": "blocked",
+                "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "cwd": cwd or str(DEFAULT_CWD),
+                "command": command,
+                "reason": blocked_reason,
+            }
+        )
         return f"status: blocked\nmessage: {blocked_reason}"
 
     workdir = Path(cwd).expanduser() if cwd else DEFAULT_CWD
@@ -197,6 +219,8 @@ def run(
     q_log = shlex.quote(str(log_path))
     q_done = shlex.quote(str(done_path))
     q_jid = shlex.quote(job_id)
+    AUDIT_LOG.parent.mkdir(parents=True, exist_ok=True)
+    q_audit = shlex.quote(str(AUDIT_LOG))
 
     # 后台看门狗 + 自写收尾标记：
     # 即使 MCP 同步调用已返回（或进程被回收），timeout_s 硬上限仍会生效，
@@ -216,6 +240,8 @@ def run(
         f"printf '\\n{EXIT_MARK}:%d\\n' \"$__exit_code\" >> {q_log}\n"
         f"printf '{{\"job_id\":\"%s\",\"exit_code\":%d,\"log\":\"%s\"}}\\n' "
         f"{q_jid} \"$__exit_code\" {q_log} > {q_done}\n"
+        f"printf '{{\"event\":\"done\",\"ts\":\"%s\",\"job_id\":\"%s\",\"exit_code\":%d}}\n' "
+        f"\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\" {q_jid} \"$__exit_code\" >> {q_audit}\n"
     )
 
     started = time.time()
@@ -243,6 +269,17 @@ def run(
             indent=2,
         ),
         encoding="utf-8",
+    )
+    _append_audit(
+        {
+            "event": "start",
+            "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(started)),
+            "job_id": job_id,
+            "pid": proc.pid,
+            "cwd": str(workdir),
+            "command": command,
+            "log": str(log_path),
+        }
     )
 
     deadline = started + eff_sync_wait
