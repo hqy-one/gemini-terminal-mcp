@@ -4,17 +4,18 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gemini-terminal-mcp"
-version = "0.1.0"
-description = "A single-tool host terminal MCP server for Gemini Desktop App (non-blocking background handoff, sandbox-bridged logs, and soft safety guardrails)."
+version = "2.0.0"
+description = "Single-tool unsandboxed Mac host terminal MCP server with dual-transport LaunchAgent daemon (Streamable HTTP + Unix Socket), async non-blocking stdio proxy, and soft safety guardrails."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
 dependencies = [
-    "mcp>=1.0.0",
+    "mcp>=2.0.0",
 ]
 
 [project.scripts]
 gemini-terminal-mcp = "terminal_mcp:main"
+gemini-terminal-daemon = "terminal_daemon:main"
 
 [tool.setuptools]
-py-modules = ["terminal_mcp"]
+py-modules = ["terminal_mcp", "terminal_core", "terminal_daemon"]
